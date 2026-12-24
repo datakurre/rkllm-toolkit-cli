@@ -49,7 +49,7 @@ class RKLLMRemotePipeline:
         """
         self.model_id = model_id
         self.lora_id = lora_id
-        self.platform = platform
+        self.platform = platform.value if isinstance(platform, Enum) else platform
         self.qtype = qtype
         self.hybrid_rate = hybrid_rate
         self.library_type = library_type
@@ -87,6 +87,8 @@ class RKLLMRemotePipeline:
             self.npu_cores = 3
         elif self.platform == "rk3576":
             self.npu_cores = 2
+        else:
+            raise ValueError(f"Unsupported target platform: {self.platform}")
         self.device = "cpu"
         self.model_name = self.model_id.split("/", 1)[1]
         self.model_dir = f"./models/{self.model_name}/"
@@ -427,7 +429,7 @@ def convert(
                 rk = RKLLMRemotePipeline(
                     model_id=f"{model}",
                     lora_id="",
-                    platform=f"{platform}",
+                    platform=platform,
                     qtype=f"{qtype}",
                     hybrid_rate=f"{hybrid_rate}",
                     library_type="HF",

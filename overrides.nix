@@ -20,6 +20,12 @@ final: prev: {
       find $out/lib/python* -name "*.so.*" -print0 | xargs -0 -Ifoo ln -sf foo $out/lib
     '';
   });
+  "nvidia-nvjitlink-cu12" = prev."nvidia-nvjitlink-cu12".overrideAttrs (old: {
+    postInstall = ''
+      find $out/lib/python* -path '*/nvidia/nvjitlink/lib' -type d \
+        -exec ln -sf ${pkgs.cudaPackages_12.libnvjitlink.lib}/lib/libnvJitLink.so.12 {}/libnvJitLink.so.12 \;
+    '';
+  });
   "nvidia-cuda-cupti-cu12" = prev."nvidia-cuda-cupti-cu12".overrideAttrs (old: {
     postInstall = ''
       mkdir -p $out/lib
