@@ -38,7 +38,7 @@ in
     };
     workspaceRoot = mkOption {
       type = types.path;
-      default = ../../.;
+      default = ./.;
     };
     pyprojectOverrides = mkOption {
       default = final: prev: {

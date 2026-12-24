@@ -1,9 +1,21 @@
 # yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
 inputs:
+  git-hooks:
+    url: github:cachix/git-hooks.nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
   nixpkgs:
-    url: github:nixos/nixpkgs/nixos-24.11
-  nix-vscode-extensions:
-    url: github:nix-community/nix-vscode-extensions
+    url: github:nixos/nixpkgs/nixos-26.11
+  pyproject-build-systems:
+    url: github:pyproject-nix/build-system-pkgs
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+      pyproject-nix:
+        follows: pyproject-nix
+      uv2nix:
+        follows: uv2nix
   pyproject-nix:
     url: github:pyproject-nix/pyproject.nix
     inputs:
@@ -16,24 +28,15 @@ inputs:
         follows: nixpkgs
       pyproject-nix:
         follows: pyproject-nix
-  pyproject-build-systems:
-    url: github:pyproject-nix/build-system-pkgs
-    inputs:
-      nixpkgs:
-        follows: nixpkgs
-      pyproject-nix:
-        follows: pyproject-nix
-      uv2nix:
-        follows: uv2nix
+nixpkgs:
+  permitted_unfree_packages:
+    - cuda_cccl
+    - cuda_compat
+    - cuda_cudart
+    - cuda_nvcc
+    - cuda_nvrtc
+    - libcublas
+    - libcusolver
+    - libcusparse
+    - libnvjitlink
 
-# If you're using non-OSS software, you can set allowUnfree to true.
-allowUnfree: true
-# "vscode-extension-ms-vscode-remote-remote-containers"
-
-# If you're willing to use a package that's vulnerable
-# permittedInsecurePackages:
-#  - "openssl-1.1.1w"
-
-# If you have more than one devenv you can merge them
-#imports:
-# - ./backend

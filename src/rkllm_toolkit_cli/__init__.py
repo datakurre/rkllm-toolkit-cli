@@ -10,8 +10,10 @@ from huggingface_hub.utils import GatedRepoError  # type: ignore
 from huggingface_hub.utils import RepositoryNotFoundError  # type: ignore
 from pathlib import Path
 from typing import List
+from typing import Optional
 from typing import Union
 import inquirer
+import json
 import os
 import shutil
 import typer
@@ -27,6 +29,11 @@ class RKLLMRemotePipeline:
         hybrid_rate="0.0",
         library_type="HF",
         optimization=1,
+        dataset=None,
+        qparams=None,
+        custom_config=None,
+        calib_batch_size=None,
+        export_lm_head=True,
     ):
         """
         Initialize primary values for pipeline class.
@@ -47,6 +54,11 @@ class RKLLMRemotePipeline:
         self.hybrid_rate = hybrid_rate
         self.library_type = library_type
         self.optimization = optimization
+        self.dataset = str(dataset) if dataset is not None else None
+        self.qparams = str(qparams) if qparams is not None else None
+        self.custom_config = str(custom_config) if custom_config is not None else None
+        self.calib_batch_size = calib_batch_size
+        self.export_lm_head = export_lm_head
 
     @staticmethod
     def mkpath(path):
@@ -75,8 +87,6 @@ class RKLLMRemotePipeline:
             self.npu_cores = 3
         elif self.platform == "rk3576":
             self.npu_cores = 2
-        self.dataset = None
-        self.qparams = None
         self.device = "cpu"
         self.model_name = self.model_id.split("/", 1)[1]
         self.model_dir = f"./models/{self.model_name}/"
@@ -94,7 +104,7 @@ class RKLLMRemotePipeline:
             self.export_path = (
                 f"./models/{self.model_name}-{self.lora_name}-{self.platform}/"
             )
-        self.rkllm_version = "1.2.0"
+        self.rkllm_version = "2.0.0"
 
     def remote_pipeline_to_local(self):
         """
@@ -113,7 +123,7 @@ class RKLLMRemotePipeline:
             repo_id=self.model_id, local_dir=self.model_dir
         )
 
-        if self.lora_id == None:
+        if not self.lora_id:
             print(f"LoRA is {self.lora_id} - skipping download")
         else:
             print(
@@ -133,13 +143,35 @@ class RKLLMRemotePipeline:
         self.rkllm = RKLLM()
 
         if self.library_type == "HF":
-            print(f"Have to load model for each config")
+            config_path = Path(self.modelpath) / "config.json"
+            with config_path.open(encoding="utf-8") as config_file:
+                model_config = json.load(config_file)
+
+            architectures = model_config.get("architectures", [])
+            if "Gemma3ForConditionalGeneration" in architectures:
+                from transformers import Gemma3ForConditionalGeneration
+                from transformers import Gemma3Processor
+
+                model = Gemma3ForConditionalGeneration.from_pretrained(
+                    self.modelpath, device_map="cpu"
+                ).eval()
+                processor = Gemma3Processor.from_pretrained(
+                    self.modelpath, use_fast=True
+                )
+                model.language_model.save_pretrained("llm")
+                processor.tokenizer.save_pretrained("llm")
+                del model
+                del processor
+                model_path = "llm"
+            else:
+                model_path = self.modelpath
+
             status = self.rkllm.load_huggingface(
-                model=self.modelpath,
+                model=model_path,
                 model_lora=self.lorapath,
                 device=self.device,
                 dtype="float32",
-                custom_config=None,
+                custom_config=self.custom_config,
                 load_weight=True,
             )
             if status != 0:
@@ -160,20 +192,35 @@ class RKLLMRemotePipeline:
         print(
             f"Building {self.model_name} with {self.qtype} quantization and optimization level {self.optimization}"
         )
+        # status = self.rkllm.build(
+        #    optimization_level=self.optimization,
+        #    quantized_dtype=self.qtype,
+        #    target_platform=self.platform,
+        #    num_npu_core=self.npu_cores,
+        #    extra_qparams=self.qparams,
+        #    dataset=self.dataset,
+        # )
         status = self.rkllm.build(
+            do_quantization=True,
             optimization_level=self.optimization,
             quantized_dtype=self.qtype,
+            quantized_algorithm="normal",
             target_platform=self.platform,
             num_npu_core=self.npu_cores,
             extra_qparams=self.qparams,
             dataset=self.dataset,
+            hybrid_rate=float(self.hybrid_rate),
+            calib_batch_size=self.calib_batch_size,
         )
         if status != 0:
             raise RuntimeError(f"Failed to build model: {status}")
         else:
             print(f"{self.model_name} built successfully!")
 
-        status = self.rkllm.export_rkllm(f"{self.export_path}{self.export_name}.rkllm")
+        status = self.rkllm.export_rkllm(
+            f"{self.export_path}{self.export_name}.rkllm",
+            export_lm_head=self.export_lm_head,
+        )
         if status != 0:
             raise RuntimeError(f"Failed to export model: {status}")
         else:
@@ -329,6 +376,8 @@ class QTypesRk3588(str, Enum):
     w8a8_g128 = "w8a8_g128"
     w8a8_g256 = "w8a8_g256"
     w8a8_g512 = "w8a8_g512"
+    w4a8 = "w4a8"
+    w4a16 = "w4a16"
 
 
 class QTypesRk3576(str, Enum):
@@ -349,6 +398,21 @@ def convert(
     hybrid_rates: List[float] = typer.Option(default=[0.0], help="Hybrid rates"),
     optimization: bool = typer.Option(default=True, help="Optimization level"),
     platform: Platform = typer.Option(default=Platform.rk3588, help="Target platform"),
+    dataset: Optional[Path] = typer.Option(
+        default=None, help="Calibration dataset JSON"
+    ),
+    qparams: Optional[Path] = typer.Option(
+        default=None, help="Saved quantization parameters for mixed precision"
+    ),
+    custom_config: Optional[Path] = typer.Option(
+        default=None, help="RKLLM custom layer configuration JSON"
+    ),
+    calib_batch_size: Optional[int] = typer.Option(
+        default=None, min=1, help="Calibration samples processed per batch"
+    ),
+    export_lm_head: bool = typer.Option(
+        default=True, help="Include the lm_head layer in the exported model"
+    ),
 ):
     # Validate
     if platform == "rk3588":
@@ -368,6 +432,11 @@ def convert(
                     hybrid_rate=f"{hybrid_rate}",
                     library_type="HF",
                     optimization=1 if optimization else 0,
+                    dataset=dataset,
+                    qparams=qparams,
+                    custom_config=custom_config,
+                    calib_batch_size=calib_batch_size,
+                    export_lm_head=export_lm_head,
                 )
                 rk.build_vars()
                 hf = HubHelpers(

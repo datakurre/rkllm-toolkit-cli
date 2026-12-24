@@ -1,7 +1,7 @@
 {
   description = "rkllm-toolkit-cli";
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-24.11";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     pyproject-nix.url = "github:pyproject-nix/pyproject.nix";
     pyproject-nix.inputs.nixpkgs.follows = "nixpkgs";
     uv2nix.url = "github:pyproject-nix/uv2nix";
@@ -42,7 +42,7 @@
           };
           pythonSet =
             (pkgs.callPackage pyproject-nix.build.packages {
-              python = pkgs.python310;
+              python = pkgs.python312;
             }).overrideScope
               (
                 pkgs.lib.composeManyExtensions [

@@ -14,6 +14,12 @@ final: prev: {
       pkgs.cudaPackages_12.libcublas
     ];
   });
+  "nvidia-cusparselt-cu12" = prev."nvidia-cusparselt-cu12".overrideAttrs (old: {
+    postInstall = ''
+      mkdir -p $out/lib
+      find $out/lib/python* -name "*.so.*" -print0 | xargs -0 -Ifoo ln -sf foo $out/lib
+    '';
+  });
   "nvidia-cuda-cupti-cu12" = prev."nvidia-cuda-cupti-cu12".overrideAttrs (old: {
     postInstall = ''
       mkdir -p $out/lib
@@ -71,26 +77,35 @@ final: prev: {
       final."nvidia-cufft-cu12"
       final."nvidia-curand-cu12"
       final."nvidia-nccl-cu12"
+      final."nvidia-cusparselt-cu12"
       final."nvidia-nvtx-cu12"
-      pkgs.cudaPackages_11.libcusolver
+      pkgs.cudaPackages_12.libcusolver
       pkgs.cudaPackages_12.cuda_cudart
       pkgs.cudaPackages_12.libcublas
       pkgs.cudaPackages_12.libcusparse
     ];
+    autoPatchelfIgnoreMissingDeps = (old.autoPatchelfIgnoreMissingDeps or [ ]) ++ [ "libcuda.so.1" ];
     postInstall = ''
       mkdir -p $out/lib
       find $out/lib/python* -name "*.so" -print0|xargs -0 -Ifoo ln -sf foo $out/lib
     '';
   });
   "auto-gptq" = prev."auto-gptq".overrideAttrs (old: {
+    nativeBuildInputs = old.nativeBuildInputs ++ [ final."setuptools" ];
     buildInputs = [
       final."torch"
     ];
+    BUILD_CUDA_EXT = "0";
   });
   "torchvision" = prev."torchvision".overrideAttrs (old: {
     buildInputs = [
       final."torch"
     ];
+  });
+  "calver" = prev."calver".overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      sed -i 's/^license = "Apache-2.0"$/license = { text = "Apache-2.0" }/' pyproject.toml
+    '';
   });
   "transformers-stream-generator" = prev."transformers-stream-generator".overrideAttrs (old: {
     nativeBuildInputs =
@@ -101,7 +116,7 @@ final: prev: {
   });
   "rkllm-toolkit" = prev."rkllm-toolkit".overrideAttrs (old: {
     postInstall = ''
-      sed -i "s|lib/tmp|/tmp/rk|g" $out/lib/python3.10/site-packages/rkllm/base/opfbs.cpython-310-x86_64-linux-gnu.so
+      sed -i "s|lib/tmp|/tmp/rk|g" $out/lib/python3.12/site-packages/rkllm/base/opfbs.cpython-312-x86_64-linux-gnu.so
     '';
   });
 }

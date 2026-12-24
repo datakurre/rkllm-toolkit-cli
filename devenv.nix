@@ -1,11 +1,12 @@
 { pkgs, config, ... }:
 {
   imports = [
-    ./devenv/modules/python.nix
+    ./devenv-uv2nix.nix
   ];
 
-  languages.python.interpreter = pkgs.python310;
+  languages.python.interpreter = pkgs.python312;
   languages.python.pyprojectOverrides = import ./overrides.nix { inherit pkgs; };
+  env.BUILD_CUDA_EXT = "0";
 
   packages = [
     config.languages.python.uv.package
@@ -22,7 +23,7 @@
   git-hooks.hooks.treefmt = {
     enable = true;
     settings.formatters = [
-      pkgs.nixfmt-rfc-style
+      pkgs.nixfmt
     ];
   };
 }

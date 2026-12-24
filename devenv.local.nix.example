@@ -1,5 +1,0 @@
-{
-  imports = [
-    ./devenv/modules/vscode.nix
-  ];
-}

@@ -5,18 +5,13 @@ readme = "README.md"
 authors = [
     {name = "Asko Soukka", email = "asko.soukka@iki.fi"},
 ]
-requires-python = ">= 3.10, <3.11"
+requires-python = ">= 3.12, <3.13"
 dependencies = [
-    "huggingface-hub>=0.29.1",
-    "inquirer>=3.4.0",
+    "huggingface-hub>=1.33.0",
+    "inquirer>=3.4.1",
     "rkllm-toolkit",
-    "setuptools>=75.8.2",
-    "typer>=0.15.1",
-]
-
-[tool.uv]
-override-dependencies = [
-    "transformers>=4.51.1",
+    "setuptools>=84.2.1",
+    "typer>=0.29.5",
 ]
 
 [project.scripts]
@@ -36,11 +31,11 @@ lines_between_types = 0
 no_sections = true
 
 [tool.uv.sources]
-rkllm-toolkit = { url = "https://github.com/airockchip/rknn-llm/raw/refs/heads/main/rkllm-toolkit/rkllm_toolkit-1.2.0-cp310-cp310-linux_x86_64.whl" }
+rkllm-toolkit = { url = "https://github.com/airockchip/rknn-llm/raw/refs/heads/main/rkllm-toolkit/packages/rkllm_toolkit-2.0.0-cp312-cp312-linux_x86_64.whl" }
 
 [dependency-groups]
 dev = [
-    "black>=25.1.0",
-    "editables>=0.5",
+    "black>=26.12.0",
+    "editables>=0.6",
     "isort>=5.13.2",
 ]
