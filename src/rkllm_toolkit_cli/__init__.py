@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import List
 from typing import Optional
 from typing import Union
+import copy
 import inquirer
 import json
 import os
@@ -81,6 +82,55 @@ class RKLLMRemotePipeline:
     def cleanup_models(path=Path("./models")):
         print(f"Cleaning up model directory...")
         shutil.rmtree(path)
+
+    def materialize_gemma4_k_eq_v_projections(self, model_config):
+        text_config = model_config.get("text_config", model_config)
+        if not text_config.get("attention_k_eq_v"):
+            return 0
+
+        rkllm_base = getattr(self.rkllm, "base", None)
+        if rkllm_base is None:
+            print(
+                "Warning: Could not inspect RKLLM base instance to materialize v_proj for attention_k_eq_v."
+            )
+            return 0
+
+        candidates = []
+        for attr in ("model", "base_model"):
+            candidate = getattr(rkllm_base, attr, None)
+            if candidate is not None:
+                candidates.append(candidate)
+        if hasattr(rkllm_base, "__dict__"):
+            candidates.extend(vars(rkllm_base).values())
+
+        patched = 0
+        seen_modules = set()
+        for candidate in candidates:
+            modules_fn = getattr(candidate, "modules", None)
+            if not callable(modules_fn):
+                continue
+            for module in modules_fn():
+                module_id = id(module)
+                if module_id in seen_modules:
+                    continue
+                seen_modules.add(module_id)
+                if (
+                    module.__class__.__name__ == "Gemma4TextAttention"
+                    and getattr(module, "k_proj", None) is not None
+                    and getattr(module, "v_proj", None) is None
+                ):
+                    module.v_proj = copy.deepcopy(module.k_proj)
+                    patched += 1
+
+        if patched:
+            print(
+                f"Materialized v_proj from k_proj on {patched} Gemma4TextAttention layers for attention_k_eq_v compatibility."
+            )
+        else:
+            print(
+                "Warning: attention_k_eq_v is enabled, but no Gemma4TextAttention layers with missing v_proj were found."
+            )
+        return patched
 
     def build_vars(self):
         if self.platform == "rk3588":
@@ -180,6 +230,7 @@ class RKLLMRemotePipeline:
                 raise RuntimeError(f"Failed to load model: {status}")
             else:
                 print(f"{self.model_name} loaded successfully!")
+                self.materialize_gemma4_k_eq_v_projections(model_config)
         elif self.library_type == "GGUF":
             print(f"Have to load model for each config")
             status = self.rkllm.load_gguf(model=self.modelpath)
