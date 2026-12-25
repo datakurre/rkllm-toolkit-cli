@@ -14,7 +14,6 @@ import json
 import math
 import tempfile
 
-
 SUPPORTED_VISION_FAMILIES = (
     "qwen2-vl",
     "qwen2_5-vl",

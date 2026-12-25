@@ -4,12 +4,13 @@ on-unmatched = "debug"
 command = "nixfmt"
 includes = ["*.nix"]
 
-[formatter.black]
-command = "black"
+[formatter.isort]
+command = "isort"
+options = ["--lines-after-imports", "-1"]
 includes = ["*.py"]
 priority = 1
 
-[formatter.isort]
-command = "isort"
+[formatter.black]
+command = "black"
 includes = ["*.py"]
 priority = 2
