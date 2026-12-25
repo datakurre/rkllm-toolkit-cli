@@ -10,8 +10,14 @@ dependencies = [
     "huggingface-hub>=1.33.0",
     "inquirer>=3.4.1",
     "rkllm-toolkit",
-    "setuptools>=84.2.1",
+    "rknn-toolkit2",
+    "setuptools>=75.8.2,<80.1.0",
     "typer>=0.29.5",
+]
+
+[tool.uv]
+override-dependencies = [
+    "torch>=2.6.0,<2.7.0",
 ]
 
 [project.scripts]
@@ -32,10 +38,12 @@ no_sections = true
 
 [tool.uv.sources]
 rkllm-toolkit = { url = "https://github.com/airockchip/rknn-llm/raw/refs/heads/main/rkllm-toolkit/packages/rkllm_toolkit-2.0.0-cp312-cp312-linux_x86_64.whl" }
+rknn-toolkit2 = { url = "https://github.com/airockchip/rknn-toolkit2/raw/refs/heads/master/rknn-toolkit2/packages/x86_64/rknn_toolkit2-2.5.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl" }
 
 [dependency-groups]
 dev = [
     "black>=26.12.0",
     "editables>=0.6",
     "isort>=5.13.2",
+    "pytest>=8.0.0",
 ]

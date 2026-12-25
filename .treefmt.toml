@@ -7,7 +7,9 @@ includes = ["*.nix"]
 [formatter.black]
 command = "black"
 includes = ["*.py"]
+priority = 1
 
 [formatter.isort]
 command = "isort"
 includes = ["*.py"]
+priority = 2
