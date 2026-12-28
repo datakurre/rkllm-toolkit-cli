@@ -52,11 +52,20 @@
                 ]
               );
           inherit (pkgs.callPackages pyproject-nix.build.util { }) mkApplication;
-        in
-        mkApplication {
           venv = pythonSet.mkVirtualEnv "rkllm-toolkit-cli" workspace.deps.default;
+        in
+        (mkApplication {
+          inherit venv;
           package = pythonSet.rkllm-toolkit-cli;
-        };
+        }).overrideAttrs
+          (old: {
+            nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.makeWrapper ];
+            postInstall = (old.postInstall or "") + ''
+              rm "$out/bin/rkllm-toolkit"
+              makeWrapper "${venv}/bin/rkllm-toolkit" "$out/bin/rkllm-toolkit" \
+                --set VIRTUAL_ENV "${venv}"
+            '';
+          });
       packages.x86_64-linux.default = self.packages.x86_64-linux.rkllm-toolkit;
     };
 }
