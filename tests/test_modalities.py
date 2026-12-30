@@ -6,6 +6,9 @@ from rkllm_toolkit_cli.modalities import build_vision_rknn_params
 from rkllm_toolkit_cli.modalities import default_vision_dimensions
 from rkllm_toolkit_cli.modalities import detect_modalities
 from rkllm_toolkit_cli.modalities import EncoderExportResult
+from rkllm_toolkit_cli.modalities import format_vision_size_tag
+from rkllm_toolkit_cli.modalities import parse_vision_size_spec
+from rkllm_toolkit_cli.modalities import parse_vision_sizes
 from rkllm_toolkit_cli.modalities import resolve_vision_geometry
 from typer.testing import CliRunner
 import json
@@ -422,3 +425,140 @@ def test_patch_transformers_sdpa_mask_normalizes_scalar_tensors():
         )
         assert mask.shape == (1, 1, 8, 8)
     assert masking_utils.sdpa_mask is orig
+
+
+def test_parse_and_format_vision_sizes():
+    assert parse_vision_size_spec("768") == (768, 768)
+    assert parse_vision_size_spec("896x640") == (896, 640)
+    assert parse_vision_size_spec(" 640X896 ") == (640, 896)
+    assert parse_vision_sizes(["448,672", "768,672", "896x640"]) == [
+        (448, 448),
+        (672, 672),
+        (768, 768),
+        (896, 640),
+    ]
+    assert format_vision_size_tag(768, 768) == "768"
+    assert format_vision_size_tag(896, 640) == "896x640"
+
+    for bad in ("", "0", "-32", "448x", "448x448x448", "abc"):
+        with pytest.raises(ValueError):
+            parse_vision_size_spec(bad)
+
+
+def test_cli_vision_sizes_exports_tagged_rknn_variants(tmp_path, monkeypatch):
+    model_dir = tmp_path / "Qwen3.5-9B"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "model_type": "qwen3_5",
+                "architectures": ["Qwen3_5ForConditionalGeneration"],
+                "vision_config": {"patch_size": 16, "spatial_merge_size": 2},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.chdir(tmp_path)
+    recorded = []
+
+    def fake_vision(model_path, output_path, platform, **kwargs):
+        recorded.append((Path(output_path), kwargs["height"], kwargs["width"]))
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"rknn")
+        return EncoderExportResult(
+            modality="vision",
+            family="qwen3.5",
+            rknn_path=Path(output_path),
+            metadata={
+                "batch_size": kwargs.get("batch_size", 1),
+                "height": kwargs["height"],
+                "width": kwargs["width"],
+            },
+        )
+
+    monkeypatch.setattr("rkllm_toolkit_cli.export_vision_rknn", fake_vision)
+
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            str(model_dir),
+            "--no-export-llm",
+            "--no-export-audio",
+            "--no-upload",
+            "--vision-sizes",
+            "448,768",
+            "--vision-sizes",
+            "896x640",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert [(p.name, h, w) for p, h, w in recorded] == [
+        ("Qwen3.5-9B-vision-448-rk3588.rknn", 448, 448),
+        ("Qwen3.5-9B-vision-768-rk3588.rknn", 768, 768),
+        ("Qwen3.5-9B-vision-896x640-rk3588.rknn", 896, 640),
+    ]
+
+
+def test_cli_vision_sizes_uses_aligned_dimensions_in_tag(tmp_path, monkeypatch):
+    model_dir = tmp_path / "gemma-4-E4B-it"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "model_type": "gemma4",
+                "architectures": ["Gemma4ForConditionalGeneration"],
+                "vision_config": {"patch_size": 16, "pooling_kernel_size": 3},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.chdir(tmp_path)
+    recorded = []
+
+    def fake_vision(model_path, output_path, platform, **kwargs):
+        recorded.append(Path(output_path).name)
+        return EncoderExportResult(
+            modality="vision",
+            family="gemma-4",
+            rknn_path=Path(output_path),
+            metadata={"batch_size": 1, "height": 480, "width": 480},
+        )
+
+    monkeypatch.setattr("rkllm_toolkit_cli.export_vision_rknn", fake_vision)
+
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            str(model_dir),
+            "--no-export-llm",
+            "--no-export-audio",
+            "--no-upload",
+            "--vision-sizes",
+            "448",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert recorded == ["gemma-4-E4B-it-vision-480-rk3588.rknn"]
+
+
+def test_cli_rejects_vision_sizes_combined_with_height_or_width(tmp_path):
+    model_dir = tmp_path / "dummy"
+    model_dir.mkdir()
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            str(model_dir),
+            "--no-export-llm",
+            "--no-upload",
+            "--vision-sizes",
+            "448,768",
+            "--vision-height",
+            "448",
+        ],
+    )
+    assert result.exit_code != 0

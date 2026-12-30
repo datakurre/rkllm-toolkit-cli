@@ -6,6 +6,7 @@ from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Sequence
 from typing import Tuple
 from typing import Union
 import gc
@@ -166,6 +167,58 @@ def default_vision_dimensions(vision_family: str) -> Tuple[int, int]:
     if vision_family == "qwen2-vl":
         return (392, 392)
     return (448, 448)
+
+
+def parse_vision_size_spec(spec: str) -> Tuple[int, int]:
+    raw = spec.strip().lower()
+    if not raw:
+        raise ValueError("Vision size specification cannot be empty.")
+    parts = raw.split("x")
+    if len(parts) == 1:
+        try:
+            size = int(parts[0])
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid vision size {spec!r}: expected '<size>' or '<height>x<width>'."
+            ) from exc
+        height, width = size, size
+    elif len(parts) == 2:
+        try:
+            height = int(parts[0])
+            width = int(parts[1])
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid vision size {spec!r}: expected '<size>' or '<height>x<width>'."
+            ) from exc
+    else:
+        raise ValueError(
+            f"Invalid vision size {spec!r}: expected '<size>' or '<height>x<width>'."
+        )
+    if height < 1 or width < 1:
+        raise ValueError(
+            f"Vision size must be positive (got {height}x{width} from {spec!r})."
+        )
+    return (height, width)
+
+
+def parse_vision_sizes(specs: Sequence[str]) -> List[Tuple[int, int]]:
+    parsed: List[Tuple[int, int]] = []
+    seen = set()
+    for entry in specs:
+        for token in entry.split(","):
+            dims = parse_vision_size_spec(token)
+            if dims not in seen:
+                seen.add(dims)
+                parsed.append(dims)
+    if not parsed:
+        raise ValueError("At least one vision size must be specified.")
+    return parsed
+
+
+def format_vision_size_tag(height: int, width: int) -> str:
+    if height == width:
+        return f"{height}"
+    return f"{height}x{width}"
 
 
 def resolve_vision_geometry(
@@ -582,6 +635,7 @@ def _export_vision_to_onnx(
         return
 
     if vision_family in ("qwen2_5-vl", "qwen3-vl", "qwen3.5"):
+        from transformers import AutoConfig
         from transformers import AutoModel
         from transformers import Qwen2_5_VLForConditionalGeneration
         from transformers import Qwen3VLForConditionalGeneration
@@ -594,9 +648,9 @@ def _export_vision_to_onnx(
         }[vision_family]
 
         class _QwenVisionWrapper(torch.nn.Module):
-            def __init__(self, vlm_mod, batch, patch):
+            def __init__(self, visual_mod, batch, patch):
                 super().__init__()
-                self.vpm = getattr(vlm_mod, "model", vlm_mod).visual
+                self.vpm = visual_mod
                 self.patch_size = patch
                 self.pad_last_frame = batch % 2 != 0
 
@@ -617,14 +671,54 @@ def _export_vision_to_onnx(
                     return output.pooler_output
                 return output
 
-        vlm = model_class.from_pretrained(
-            path_str,
-            dtype=torch.float32,
-            low_cpu_mem_usage=True,
-            attn_implementation="eager",
+        visual_mod = None
+        if vision_family == "qwen3.5":
+            sub_weights = _load_safetensors_prefixes(model_path, ("model.visual.",))
+            if sub_weights is not None:
+                try:
+                    config = AutoConfig.from_pretrained(path_str)
+                    vision_cfg = getattr(config, "vision_config", None)
+                    if vision_cfg is not None:
+                        vision_cfg._attn_implementation = "eager"
+                        if getattr(config, "model_type", "") == "qwen3_5_moe":
+                            from transformers.models.qwen3_5_moe.modeling_qwen3_5_moe import (
+                                Qwen3_5MoeVisionModel as qwen35_visual_cls,
+                            )
+                        else:
+                            from transformers.models.qwen3_5.modeling_qwen3_5 import (
+                                Qwen3_5VisionModel as qwen35_visual_cls,
+                            )
+                        candidate = qwen35_visual_cls(vision_cfg).to(
+                            dtype=torch.float32
+                        )
+                        candidate.load_state_dict(
+                            sub_weights["model.visual."], strict=True
+                        )
+                        visual_mod = candidate
+                except Exception as exc:
+                    print(
+                        f"Warning: Fast vision-only load failed ({exc}); "
+                        "falling back to full model load."
+                    )
+                finally:
+                    del sub_weights
+                    gc.collect()
+
+        if visual_mod is None:
+            vlm = model_class.from_pretrained(
+                path_str,
+                dtype=torch.float32,
+                low_cpu_mem_usage=True,
+                attn_implementation="eager",
+            )
+            visual_mod = getattr(vlm, "model", vlm).visual
+            del vlm
+            gc.collect()
+
+        wrapper = (
+            _QwenVisionWrapper(visual_mod, batch_size, patch_size).eval().to(device)
         )
-        wrapper = _QwenVisionWrapper(vlm, batch_size, patch_size).eval().to(device)
-        del vlm
+        del visual_mod
         gc.collect()
 
         pixel = torch.randn(batch_size, 3, height, width, device=device)

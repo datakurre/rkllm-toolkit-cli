@@ -16,6 +16,7 @@ $ nix run github:datakurre/rkllm-toolkit-cli
 │ --export-audio          --no-export-audio                     Export audio encoder (.rknn) [default]      │
 │ --vision-height                              INTEGER          Vision input height (392 Qwen2-VL, 448 etc) │
 │ --vision-width                               INTEGER          Vision input width (392 Qwen2-VL, 448 etc)  │
+│ --vision-sizes                               TEXT             Vision size(s) (e.g. 448,672,768,1024)      │
 │ --vision-batch-size                          INTEGER          Vision batch size / frames [default: 1]     │
 │ --audio-max-mel-frames                       INTEGER          Audio Mel frame length [default: 756]       │
 │ --audio-mel-bins                             INTEGER          Audio Mel frequency bins [default: 128]     │
@@ -58,8 +59,13 @@ model without reconverting the `.rkllm` file or uploading to Hugging Face:
 
 ```console
 rkllm-toolkit ./models/Qwen3.5-4B --no-export-llm --no-upload
+rkllm-toolkit ./models/Qwen3.5-9B --no-export-llm --no-upload --vision-sizes 448,672,768,1024
 rkllm-toolkit ./models/gemma-4-E4B-it --no-export-llm --no-upload
 ```
+
+Passing `--vision-sizes` (comma-separated and/or repeated, accepting `<size>` or
+`<height>x<width>`) exports resolution-tagged files such as
+`<model>-vision-768-<platform>.rknn` and `<model>-vision-896x640-<platform>.rknn`.
 
 ## Advanced RKLLM-Toolkit 2.0.0 Options
 

@@ -13,11 +13,15 @@ from rkllm_toolkit_cli.modalities import detect_modalities
 from rkllm_toolkit_cli.modalities import EncoderExportResult
 from rkllm_toolkit_cli.modalities import export_audio_rknn
 from rkllm_toolkit_cli.modalities import export_vision_rknn
+from rkllm_toolkit_cli.modalities import format_vision_size_tag
 from rkllm_toolkit_cli.modalities import load_model_config
 from rkllm_toolkit_cli.modalities import ModalityInfo
+from rkllm_toolkit_cli.modalities import parse_vision_sizes
+from rkllm_toolkit_cli.modalities import resolve_vision_geometry
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Tuple
 from typing import Union
 import copy
 import gc
@@ -48,6 +52,7 @@ class RKLLMRemotePipeline:
         export_audio=True,
         vision_height=None,
         vision_width=None,
+        vision_sizes: Optional[List[Tuple[int, int]]] = None,
         vision_batch_size=1,
         audio_max_mel_frames=756,
         audio_mel_bins=128,
@@ -82,6 +87,7 @@ class RKLLMRemotePipeline:
         self.export_audio = export_audio
         self.vision_height = vision_height
         self.vision_width = vision_width
+        self.vision_sizes = list(vision_sizes) if vision_sizes is not None else None
         self.vision_batch_size = vision_batch_size
         self.audio_max_mel_frames = audio_max_mel_frames
         self.audio_mel_bins = audio_mel_bins
@@ -316,24 +322,59 @@ class RKLLMRemotePipeline:
 
         if self.export_vision:
             if modality.vision_family is not None:
-                vision_onnx = (
-                    self.onnx_dir / f"{self.model_name}-vision.onnx"
-                    if self.keep_onnx
-                    else None
-                )
-                result = export_vision_rknn(
-                    self.modelpath,
-                    self.vision_export_path,
-                    self.platform,
-                    model_config=model_config,
-                    vision_family=modality.vision_family,
-                    batch_size=self.vision_batch_size,
-                    height=self.vision_height,
-                    width=self.vision_width,
-                    device=self.device,
-                    onnx_path=vision_onnx,
-                )
-                self.exported_encoders.append(result)
+                if self.vision_sizes:
+                    for req_height, req_width in self.vision_sizes:
+                        geometry = resolve_vision_geometry(
+                            modality.vision_family,
+                            model_config,
+                            batch_size=self.vision_batch_size,
+                            height=req_height,
+                            width=req_width,
+                        )
+                        size_tag = format_vision_size_tag(
+                            geometry["height"], geometry["width"]
+                        )
+                        vision_output_path = (
+                            Path(self.export_path)
+                            / f"{self.model_name}-vision-{size_tag}-{self.platform}.rknn"
+                        )
+                        vision_onnx = (
+                            self.onnx_dir / f"{self.model_name}-vision-{size_tag}.onnx"
+                            if self.keep_onnx
+                            else None
+                        )
+                        result = export_vision_rknn(
+                            self.modelpath,
+                            vision_output_path,
+                            self.platform,
+                            model_config=model_config,
+                            vision_family=modality.vision_family,
+                            batch_size=self.vision_batch_size,
+                            height=req_height,
+                            width=req_width,
+                            device=self.device,
+                            onnx_path=vision_onnx,
+                        )
+                        self.exported_encoders.append(result)
+                else:
+                    vision_onnx = (
+                        self.onnx_dir / f"{self.model_name}-vision.onnx"
+                        if self.keep_onnx
+                        else None
+                    )
+                    result = export_vision_rknn(
+                        self.modelpath,
+                        self.vision_export_path,
+                        self.platform,
+                        model_config=model_config,
+                        vision_family=modality.vision_family,
+                        batch_size=self.vision_batch_size,
+                        height=self.vision_height,
+                        width=self.vision_width,
+                        device=self.device,
+                        onnx_path=vision_onnx,
+                    )
+                    self.exported_encoders.append(result)
             elif modality.has_vision:
                 print(
                     f"Warning: Skipping vision .rknn export for {self.model_name}: "
@@ -690,6 +731,10 @@ def convert(
         min=1,
         help="Vision encoder input width (default: 392 for Qwen2-VL, 448 for others)",
     ),
+    vision_sizes: Optional[List[str]] = typer.Option(
+        default=None,
+        help="Vision encoder size(s) to export (e.g. '448,672,768,1024' or '896x640'); repeatable. Saves resolution-tagged .rknn files.",
+    ),
     vision_batch_size: int = typer.Option(
         default=1, min=1, help="Vision encoder batch size (number of frames)"
     ),
@@ -712,6 +757,16 @@ def convert(
         raise typer.BadParameter(
             "At least one of --export-llm, --export-vision, or --export-audio must be enabled."
         )
+    parsed_vision_sizes: Optional[List[Tuple[int, int]]] = None
+    if vision_sizes is not None:
+        if vision_height is not None or vision_width is not None:
+            raise typer.BadParameter(
+                "Use either --vision-sizes or --vision-height/--vision-width, not both."
+            )
+        try:
+            parsed_vision_sizes = parse_vision_sizes(vision_sizes)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--vision-sizes") from exc
     if platform == Platform.rk3588:
         assert all(QTypesRk3588(qtype) in QTypesRk3588 for qtype in qtypes)
     elif platform == Platform.rk3576:
@@ -752,6 +807,7 @@ def convert(
                 export_audio=run_audio,
                 vision_height=vision_height,
                 vision_width=vision_width,
+                vision_sizes=parsed_vision_sizes,
                 vision_batch_size=vision_batch_size,
                 audio_max_mel_frames=audio_max_mel_frames,
                 audio_mel_bins=audio_mel_bins,
